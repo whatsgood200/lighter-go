@@ -44,7 +44,7 @@ jobs:
           python-version: "3.12"
       - shell: python
         run: |
-          import ctypes, subprocess, sys
+          import ctypes, os, subprocess, sys
           code = r'''
           import ctypes, sys
           class R(ctypes.Structure):
@@ -56,7 +56,7 @@ jobs:
           '''
           results = {}
           for name in ("before.dll", "after.dll"):
-              p = subprocess.run([sys.executable, "-c", code, name], capture_output=True, text=True)
+              p = subprocess.run([sys.executable, "-c", code, os.path.abspath(name)], capture_output=True, text=True)
               out = (p.stdout + p.stderr).strip().splitlines()
               results[name] = out[-1] if out else "exit %d" % p.returncode
               print(name, "->", results[name])
