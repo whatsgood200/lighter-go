@@ -1,0 +1,64 @@
+name: windows-dll-test (temporary, not for upstream)
+
+on:
+  push:
+    branches: [ test/windows-dll-load ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Same image and toolchain as `just build-windows-amd64-docker`
+    container: golang:1.23.2-bullseye
+    env:
+      GOTOOLCHAIN: go1.26.10
+      CGO_ENABLED: "1"
+      GOOS: windows
+      GOARCH: amd64
+      CC: x86_64-w64-mingw32-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y gcc-mingw-w64-x86-64
+      - run: go version && x86_64-w64-mingw32-ld --version | head -1
+      - name: Build without flags (current recipe)
+        run: go build -buildmode=c-shared -trimpath -o ./build/before.dll ./sharedlib
+      - name: Build with -s -w (this fix)
+        run: go build -buildmode=c-shared -trimpath -ldflags="-s -w" -o ./build/after.dll ./sharedlib
+      - run: ls -l build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dlls
+          path: build/*.dll
+
+  load:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dlls
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - shell: python
+        run: |
+          import ctypes, subprocess, sys
+          code = r'''
+          import ctypes, sys
+          class R(ctypes.Structure):
+              _fields_ = [("privateKey", ctypes.c_char_p), ("publicKey", ctypes.c_char_p), ("err", ctypes.c_char_p)]
+          lib = ctypes.CDLL(sys.argv[1])
+          lib.GenerateAPIKey.restype = R
+          r = lib.GenerateAPIKey()
+          print("LOADED; GenerateAPIKey err=%r pubkey_len=%d" % (r.err, len(r.publicKey or b"")))
+          '''
+          results = {}
+          for name in ("before.dll", "after.dll"):
+              p = subprocess.run([sys.executable, "-c", code, name], capture_output=True, text=True)
+              out = (p.stdout + p.stderr).strip().splitlines()
+              results[name] = out[-1] if out else "exit %d" % p.returncode
+              print(name, "->", results[name])
+          assert "WinError 193" in results["before.dll"], "expected the current recipe to reproduce #212"
+          assert results["after.dll"].startswith("LOADED") and "err=None" in results["after.dll"], "fixed DLL must load and sign"
