@@ -23,9 +23,9 @@ jobs:
       - run: apt-get update && apt-get install -y gcc-mingw-w64-x86-64
       - run: go version && x86_64-w64-mingw32-ld --version | head -1
       - name: Build without flags (current recipe)
-        run: go build -buildmode=c-shared -trimpath -o ./build/before.dll ./sharedlib
+        run: go build -buildvcs=false -buildmode=c-shared -trimpath -o ./build/before.dll ./sharedlib
       - name: Build with -s -w (this fix)
-        run: go build -buildmode=c-shared -trimpath -ldflags="-s -w" -o ./build/after.dll ./sharedlib
+        run: go build -buildvcs=false -buildmode=c-shared -trimpath -ldflags="-s -w" -o ./build/after.dll ./sharedlib
       - run: ls -l build
       - uses: actions/upload-artifact@v4
         with:
